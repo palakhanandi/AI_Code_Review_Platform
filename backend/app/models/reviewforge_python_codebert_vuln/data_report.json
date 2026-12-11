@@ -1,0 +1,94 @@
+{
+  "dataset": "ayshajavd/code-security-vulnerability-dataset",
+  "language_filter": "language == Python AND ast.parse succeeds",
+  "label_definition": "target = int(is_vulnerable); 1 = Vulnerable, 0 = Non-Vulnerable",
+  "label_verification": {
+    "train": {
+      "n_rows": 140335,
+      "vulnerable_rate": 0.1086,
+      "label_vector_dim": 31,
+      "agree: labels[0]==1  <->  not is_vulnerable": 1.0,
+      "rows_with_no_active_label": 0,
+      "agree: cwe_id=='safe'  <->  not is_vulnerable": 1.0
+    },
+    "valid": {
+      "n_rows": 17542,
+      "vulnerable_rate": 0.1133,
+      "label_vector_dim": 31,
+      "agree: labels[0]==1  <->  not is_vulnerable": 1.0,
+      "rows_with_no_active_label": 0,
+      "agree: cwe_id=='safe'  <->  not is_vulnerable": 1.0
+    },
+    "test": {
+      "n_rows": 17542,
+      "vulnerable_rate": 0.1076,
+      "label_vector_dim": 31,
+      "agree: labels[0]==1  <->  not is_vulnerable": 1.0,
+      "rows_with_no_active_label": 0,
+      "agree: cwe_id=='safe'  <->  not is_vulnerable": 1.0
+    }
+  },
+  "source_policy": "both_classes_only",
+  "kept_sources": [
+    "labeled_dataset"
+  ],
+  "split_strategy_used": "resplit",
+  "attrition": [
+    {
+      "step": "start: all rows, all languages and splits",
+      "removed": 0,
+      "remaining": 175419,
+      "note": ""
+    },
+    {
+      "step": "keep language == Python (dataset's 'language' column)",
+      "removed": 172369,
+      "remaining": 3050,
+      "note": "per split: {'train': 2452, 'test': 300, 'valid': 298}"
+    },
+    {
+      "step": "empty code after preparation",
+      "removed": 0,
+      "remaining": 3050,
+      "note": ""
+    },
+    {
+      "step": "does not parse as Python (mislabelled language / broken code)",
+      "removed": 2056,
+      "remaining": 994,
+      "note": ""
+    },
+    {
+      "step": "source policy: keep only sources with >= 50 samples per class",
+      "removed": 273,
+      "remaining": 721,
+      "note": "kept sources: ['labeled_dataset']"
+    },
+    {
+      "step": "identical code with conflicting labels (all copies removed)",
+      "removed": 2,
+      "remaining": 719,
+      "note": "1 conflicting groups"
+    },
+    {
+      "step": "duplicates across the pooled data (kept first)",
+      "removed": 10,
+      "remaining": 709,
+      "note": ""
+    }
+  ],
+  "splits": {
+    "train": {
+      "n": 567,
+      "vulnerable": 286
+    },
+    "valid": {
+      "n": 71,
+      "vulnerable": 36
+    },
+    "test": {
+      "n": 71,
+      "vulnerable": 36
+    }
+  }
+}

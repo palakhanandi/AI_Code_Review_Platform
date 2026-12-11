@@ -1,0 +1,39 @@
+{
+  "model_version": "python-code-similarity-v1.0.0-20261209",
+  "threshold": 0.5348251461982727,
+  "threshold_high_precision": 0.9990563988685608,
+  "threshold_selection": {
+    "data": "validation pairs only",
+    "default": "maximises validation F1",
+    "high_precision": "max recall subject to validation precision >= 0.98 (target met: True)",
+    "decision_rule": "classification_probability >= threshold"
+  },
+  "max_length": 256,
+  "truncation": "head truncation: first max_length-2 code tokens + <s></s>; the rest is not seen by the model",
+  "preprocessing": {
+    "version": 1,
+    "strip_markdown_fence": true,
+    "normalize_newlines": true,
+    "expand_tabs": 4,
+    "rstrip_lines": true,
+    "dedent": true,
+    "strip_single_function_docstring": true,
+    "max_consecutive_blank_lines": 1
+  },
+  "similarity_method": "cosine of L2-normalised mean-pooled CodeBERT embeddings",
+  "score_semantics": {
+    "cosine_similarity": "range [-1, 1]; geometric, uncalibrated",
+    "classification_probability": "range [0, 1]; sigmoid of head logit; trained on balanced synthetic pairs, NOT calibrated",
+    "classification": "Similar / Not Similar from classification_probability >= threshold"
+  },
+  "labels": {
+    "id2label": {
+      "0": "Not Similar",
+      "1": "Similar"
+    },
+    "label2id": {
+      "Not Similar": 0,
+      "Similar": 1
+    }
+  }
+}

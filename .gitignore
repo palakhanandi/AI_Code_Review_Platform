@@ -1,0 +1,44 @@
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+backend/dev.db
+backend/test.db
+backend/generated_reports/
+
+# --- Node / frontend ---
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# --- ML artifacts ---
+ml/saved_model/*.bin
+ml/saved_model/*.safetensors
+ml/results/checkpoints/
+ml/results/*.png
+ml/dataset/cache/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# --- Docker ---
+docker/*.log

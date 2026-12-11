@@ -1,0 +1,3 @@
+Populated by ml/evaluate.py after training: test_metrics.json,
+classification_report.txt, confusion_matrix.png, training_loss_curve.png,
+validation_loss_curve.png.

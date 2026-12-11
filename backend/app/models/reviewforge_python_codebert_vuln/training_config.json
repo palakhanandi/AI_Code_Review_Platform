@@ -1,0 +1,35 @@
+{
+  "selected_run": "baseline",
+  "config": {
+    "name": "baseline",
+    "max_length": 400,
+    "lr": 2e-05,
+    "epochs": 5,
+    "train_bs": 8,
+    "grad_accum": 4,
+    "eval_bs": 32,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.1,
+    "max_grad_norm": 1.0,
+    "patience": 2,
+    "seed": 42,
+    "class_weights": false,
+    "selection_metric": "roc_auc"
+  },
+  "train_variant": "python_resplit",
+  "dataset": "ayshajavd/code-security-vulnerability-dataset",
+  "data_source": "datasets.load_dataset",
+  "seed": 42,
+  "base_model": "microsoft/codebert-base",
+  "normalize_mode": "preserve_layout",
+  "best_epoch": 5,
+  "train_size": 567,
+  "valid_size": 71,
+  "test_size": 71,
+  "library_versions": {
+    "torch": "2.14.1+cu130",
+    "transformers": "4.46.3",
+    "tokenizers": "0.20.3"
+  },
+  "model_version": "reviewforge-python-codebert-vuln-baseline-20261206"
+}

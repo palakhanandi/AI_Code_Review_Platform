@@ -1,0 +1,10 @@
+{
+  "id2label": {
+    "0": "Not Similar",
+    "1": "Similar"
+  },
+  "label2id": {
+    "Not Similar": 0,
+    "Similar": 1
+  }
+}

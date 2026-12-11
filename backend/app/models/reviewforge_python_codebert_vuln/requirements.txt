@@ -1,0 +1,9 @@
+torch>=2.3
+transformers==4.46.3
+tokenizers==0.20.3
+huggingface_hub==0.26.2
+safetensors==0.4.5
+numpy
+fastapi
+uvicorn
+pydantic

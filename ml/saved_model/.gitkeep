@@ -1,0 +1,4 @@
+This directory is intentionally empty until you run the training
+pipeline. See ../TRAINING_GUIDE.md. The backend automatically detects
+weights placed here and switches from demo-fallback mode to the real
+fine-tuned model.

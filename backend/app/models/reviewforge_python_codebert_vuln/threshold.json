@@ -1,0 +1,10 @@
+{
+  "threshold": 0.67,
+  "objective": "macro_f1",
+  "selected_on": "validation split only",
+  "alternatives": {
+    "macro_f1": 0.67,
+    "balanced_accuracy": 0.67,
+    "f1_vuln": 0.52
+  }
+}

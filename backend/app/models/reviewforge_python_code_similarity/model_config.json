@@ -1,0 +1,62 @@
+{
+  "architecture": "SiameseCodeBERT (shared encoder + symmetric pair head)",
+  "base_model": "microsoft/codebert-base",
+  "encoder_class": "RobertaModel",
+  "pooling": "mean (attention-masked)",
+  "normalization": "L2",
+  "embedding_dim": 768,
+  "max_length": 256,
+  "head": {
+    "input": "[|u-v|, u*v, cos(u,v)]",
+    "hidden": 512,
+    "dropout": 0.1,
+    "activation": "GELU",
+    "output": "1 logit",
+    "weights_file": "model/head.safetensors"
+  },
+  "loss": {
+    "classification": "BCEWithLogits (pos_weight from train balance)",
+    "metric": "cosine margin loss",
+    "margin": 0.4,
+    "weight": 0.5
+  },
+  "similarity_method": "cosine",
+  "model_version": "python-code-similarity-v1.0.0-20261209",
+  "training": {
+    "seed": 42,
+    "device": "cuda",
+    "gpu": "Tesla T4",
+    "run_mode": "full",
+    "best_epoch": 3,
+    "epochs_run": 3,
+    "train_pairs": 46000,
+    "val_pairs": 7000,
+    "test_pairs": 6998,
+    "optimizer": "AdamW",
+    "lr_encoder": 2e-05,
+    "lr_head": 0.0005,
+    "batch_pairs": 16,
+    "grad_accum": 2,
+    "fp16": true,
+    "datasets": [
+      "code_search_net (python), synthetic pairs",
+      "deepmind/code_contests (python3 same-problem pairs)"
+    ],
+    "libraries": {
+      "torch": "2.14.1+cu130",
+      "transformers": "5.24.1",
+      "safetensors": "0.8.0",
+      "scikit-learn": "1.6.1"
+    }
+  },
+  "label_map": {
+    "id2label": {
+      "0": "Not Similar",
+      "1": "Similar"
+    },
+    "label2id": {
+      "Not Similar": 0,
+      "Similar": 1
+    }
+  }
+}

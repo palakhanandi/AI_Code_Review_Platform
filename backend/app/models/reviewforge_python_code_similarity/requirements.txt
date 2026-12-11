@@ -1,0 +1,4 @@
+torch>=2.14
+transformers>=5.24
+safetensors>=0.8
+# validated in Colab with the exact versions listed in model_config.json

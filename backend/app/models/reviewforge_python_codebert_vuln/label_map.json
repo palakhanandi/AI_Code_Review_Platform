@@ -1,0 +1,12 @@
+{
+  "id2label": {
+    "0": "Non-Vulnerable",
+    "1": "Vulnerable"
+  },
+  "label2id": {
+    "Non-Vulnerable": 0,
+    "Vulnerable": 1
+  },
+  "positive_class": "Vulnerable",
+  "source_field": "is_vulnerable (verified against labels[0]=='safe' and cwe_id=='safe')"
+}

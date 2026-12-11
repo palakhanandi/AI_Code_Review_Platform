@@ -1,0 +1,4 @@
+The CodeXGLUE/Devign dataset is downloaded automatically by
+ml/preprocessing/data_loader.py via the Hugging Face `datasets` library
+(cached under ~/.cache/huggingface by default) — nothing needs to be
+manually placed here.
