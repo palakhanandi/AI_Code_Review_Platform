@@ -5,7 +5,7 @@ import {
   ArrowLeftRight, AlertCircle, CheckCircle2
 } from 'lucide-react'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+const API_URL = import.meta.env.VITE_API_URL 
 
 function CodePanel({ title, code, setCode, file, setFile }) {
   const inputRef = useRef(null)
