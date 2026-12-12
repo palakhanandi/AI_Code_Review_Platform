@@ -2,10 +2,11 @@
 import { useRef, useState } from 'react'
 import {
   Upload, FileCode2, X, ScanSearch, Loader2,
-  ArrowLeftRight, AlertCircle, CheckCircle2
+  AlertCircle, CheckCircle2
 } from 'lucide-react'
 
-const API_URL = import.meta.env.VITE_API_URL 
+// Vercel: VITE_API_BASE_URL=https://aicodereviewplatform-production.up.railway.app/api/v1
+const API_URL = import.meta.env.VITE_API_BASE_URL
 
 function CodePanel({ title, code, setCode, file, setFile }) {
   const inputRef = useRef(null)
@@ -42,9 +43,10 @@ function CodePanel({ title, code, setCode, file, setFile }) {
             onClick={() => {
               setFile(null)
               setCode('')
-              inputRef.current.value = ''
+              if (inputRef.current) inputRef.current.value = ''
             }}
             className="text-slate-400 hover:text-red-500"
+            type="button"
           >
             <X size={16} />
           </button>
@@ -57,10 +59,11 @@ function CodePanel({ title, code, setCode, file, setFile }) {
           type="file"
           accept=".py"
           className="hidden"
-          onChange={(e) => handleFile(e.target.files?.[0])}
+          onChange={(event) => handleFile(event.target.files?.[0])}
         />
 
         <button
+          type="button"
           onClick={() => inputRef.current?.click()}
           className="w-full flex items-center justify-center gap-2 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg py-3 text-xs text-slate-500 dark:text-slate-400 hover:border-brand-500 hover:text-brand-600 transition"
         >
@@ -74,8 +77,8 @@ function CodePanel({ title, code, setCode, file, setFile }) {
 
         <textarea
           value={code}
-          onChange={(e) => {
-            setCode(e.target.value)
+          onChange={(event) => {
+            setCode(event.target.value)
             setFile(null)
             if (inputRef.current) inputRef.current.value = ''
           }}
@@ -107,21 +110,23 @@ export default function SimilarityDetection() {
       return
     }
 
+    if (!API_URL) {
+      setError('API URL is not configured. Please check VITE_API_BASE_URL.')
+      return
+    }
+
     setLoading(true)
     setError('')
     setResult(null)
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/similarity/compare`, {
+      const response = await fetch(`${API_URL}/similarity/compare`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code_a: codeA,
-          code_b: codeB
-        })
+        body: JSON.stringify({ code_a: codeA, code_b: codeB }),
       })
 
-      const data = await response.json()
+      const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.detail || 'Analysis failed.')
 
       setResult(data)
@@ -151,8 +156,6 @@ export default function SimilarityDetection() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-5 md:p-7">
       <div className="max-w-7xl mx-auto">
-
-        {/* Header */}
         <div className="mb-6">
           <p className="text-xs text-slate-400 mb-2">
             Dashboard / Similarity Detection
@@ -174,7 +177,6 @@ export default function SimilarityDetection() {
           </div>
         </div>
 
-        {/* Comparison */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <CodePanel
             title="Source Code A"
@@ -193,7 +195,6 @@ export default function SimilarityDetection() {
           />
         </div>
 
-        {/* Actions */}
         <div className="flex flex-col sm:flex-row justify-between items-center gap-3 mt-5">
           <p className="text-xs text-slate-400">
             Supported format: Python (.py) · Maximum 1 MB per file
@@ -201,6 +202,7 @@ export default function SimilarityDetection() {
 
           <div className="flex gap-2 w-full sm:w-auto">
             <button
+              type="button"
               onClick={clear}
               className="flex-1 sm:flex-none px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
@@ -208,6 +210,7 @@ export default function SimilarityDetection() {
             </button>
 
             <button
+              type="button"
               onClick={analyze}
               disabled={loading || !codeA.trim() || !codeB.trim()}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-medium"
@@ -221,7 +224,6 @@ export default function SimilarityDetection() {
           </div>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mt-4 flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle size={17} />
@@ -229,7 +231,6 @@ export default function SimilarityDetection() {
           </div>
         )}
 
-        {/* Results */}
         {result && (
           <div className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-4">
@@ -253,8 +254,7 @@ export default function SimilarityDetection() {
                 <div className="flex items-center gap-2 mt-3">
                   {similar
                     ? <AlertCircle className="text-amber-500" size={20} />
-                    : <CheckCircle2 className="text-emerald-500" size={20} />
-                  }
+                    : <CheckCircle2 className="text-emerald-500" size={20} />}
                   <span className="text-lg font-semibold text-slate-900 dark:text-white capitalize">
                     {result.classification || 'Not available'}
                   </span>
@@ -273,7 +273,6 @@ export default function SimilarityDetection() {
             </p>
           </div>
         )}
-
       </div>
     </div>
   )
