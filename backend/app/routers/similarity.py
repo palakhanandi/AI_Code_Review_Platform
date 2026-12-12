@@ -34,7 +34,7 @@ def get_similarity_client():
 
     return Client(
         space_url,
-        hf_token=hf_token,
+        token=hf_token,
     )
 
 
