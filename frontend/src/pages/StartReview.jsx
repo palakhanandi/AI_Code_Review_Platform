@@ -1,4 +1,3 @@
-
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -16,9 +15,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 
-const API_URL = (
-  import.meta.env.VITE_API_URL 
-).replace(/\/$/, '')
+const API_URL = import.meta.env.VITE_API_BASE_URL
 
 const ALLOWED_EXTENSIONS = [
   '.py', '.java', '.cpp', '.c', '.js', '.jsx',
@@ -118,7 +115,7 @@ export default function StartReview() {
       }
 
       const response = await fetch(
-        `${API_URL}/api/v1/review/upload`,
+        `${API_URL}/review/upload`,
         {
           method: 'POST',
           headers: {
