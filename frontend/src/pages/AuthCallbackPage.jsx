@@ -1,45 +1,38 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { LoadingState, ErrorBanner } from '../components/StateViews'
+
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
-export default function AuthCallbackPage() {
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
+export default function AuthCallback() {
   const { setToken } = useAuth()
-  const [error, setError] = useState(null)
-  const handled = useRef(false)
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    if (handled.current) return
-    handled.current = true
+    const handleCallback = async () => {
+      const params = new URLSearchParams(window.location.search)
+      const token = params.get('token')
 
-    const token = searchParams.get('token')
-    if (!token) {
-      setError('No authentication token was returned by the server.')
-      return
+      if (!token) {
+        setError('GitHub authentication token is missing.')
+        return
+      }
+
+      try {
+        await setToken(token)
+        window.history.replaceState({}, document.title, '/auth/callback')
+        navigate('/dashboard', { replace: true })
+      } catch {
+        setError('Authentication failed. Please try again.')
+      }
     }
-    setToken(token)
-      .then(() => navigate('/dashboard', { replace: true }))
-      .catch(() => setError('Failed to complete sign-in. Please try again.'))
-  }, [searchParams, navigate, setToken])
 
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center px-6">
-        <div className="max-w-md w-full space-y-4">
-          <ErrorBanner message={error} />
-          <button className="btn-primary w-full justify-center" onClick={() => navigate('/')}>
-            Back to home
-          </button>
-        </div>
-      </div>
-    )
-  }
+    handleCallback()
+  }, [setToken, navigate])
 
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <LoadingState label="Completing sign-in…" />
-    </div>
-  )
+  if (error) return <p>{error}</p>
+
+  return <p>Completing GitHub sign-in...</p>
+}
+
 }
