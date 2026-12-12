@@ -35,4 +35,4 @@ export default function AuthCallback() {
   return <p>Completing GitHub sign-in...</p>
 }
 
-}
+
