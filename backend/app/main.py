@@ -11,7 +11,7 @@ from slowapi.util import get_remote_address
 from app.config import get_settings
 from app.database import init_db
 from app.routers import auth, github, review, similarity
-from app.services.ml.inference import check_similarity_model_package
+
 
 
 # Logging configuration
@@ -79,24 +79,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         content={"detail": "An unexpected server error occurred."}
     )
 
-
-# Application startup
 @app.on_event("startup")
 def on_startup():
     init_db()
-
-    logger.info("Starting similarity model diagnostics...")
-
-    try:
-        check_similarity_model_package()
-    except Exception:
-        logger.exception("Similarity model diagnostic failed")
-
     logger.info(
         "%s starting up (environment=%s)",
         settings.APP_NAME,
         settings.ENVIRONMENT
     )
+# Application startup
+
 
 
 # Health endpoints
