@@ -38,13 +38,6 @@ app = FastAPI(
 )
 
 
-# Rate limiting
-app.state.limiter = limiter
-app.add_exception_handler(
-    RateLimitExceeded,
-    _rate_limit_exceeded_handler
-)
-
 
 # CORS configuration
 app.add_middleware(
