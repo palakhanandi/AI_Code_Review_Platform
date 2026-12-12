@@ -61,7 +61,8 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",
-         "http://127.0.0.1:5173",
+        "http://127.0.0.1:5173",
+        "https://ai-code-review-five-khaki.vercel.app/",
         "http://localhost:3000",
     ]
 
