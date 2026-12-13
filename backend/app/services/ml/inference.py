@@ -1,40 +1,8 @@
 
-"""
-ReviewForge AI - CodeBERT inference service.
-
-Uses the fine-tuned Python CodeBERT model exported by the
-ReviewForge Python training notebook.
-
-Model package:
-    app/models/reviewforge_python_codebert_vuln/
-        inference.py
-        inference_config.json
-        label_map.json
-        model/
-            config.json
-            model.safetensors
-
-The trained model supports Python files only.
-
-If the trained model is unavailable:
-    - ALLOW_ML_DEMO_FALLBACK=True:
-        Use the clearly labelled heuristic fallback.
-    - ALLOW_ML_DEMO_FALLBACK=False:
-        Return no predictions.
-
-The public API remains:
-    predict_files(files) -> (predictions, model_source)
-
-model_source:
-    "trained"
-    "demo_fallback"
-    "unavailable"
-"""
-
 from __future__ import annotations
 
+import json
 import logging
-import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -45,228 +13,100 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# ---------------------------------------------------------------------
-# Model package paths
-# ---------------------------------------------------------------------
-
-APP_DIR = Path(__file__).resolve().parents[2]
-
-MODEL_PACKAGE_DIR = (
-    APP_DIR / "models" / "reviewforge_python_codebert_vuln"
+DISCLAIMER = (
+    "Statistical model output for triage only. A 'Vulnerable' prediction "
+    "is NOT a confirmed security vulnerability, and 'Non-Vulnerable' "
+    "does NOT mean the code is safe. Review manually."
 )
 
-MODEL_DIR = MODEL_PACKAGE_DIR / "model"
-
-
-# ---------------------------------------------------------------------
-# Prediction response
-# ---------------------------------------------------------------------
 
 @dataclass
 class FilePrediction:
     filename: str
     vulnerable_probability: float
-    predicted_label: str  # "vulnerable" | "non_vulnerable"
+    predicted_label: str
 
-
-# ---------------------------------------------------------------------
-# Model wrapper
-# ---------------------------------------------------------------------
 
 class CodeBertModelWrapper:
-    """
-    Loads the exported Python CodeBERT inference package.
 
-    The package handles:
-        - Tokenization
-        - Training-compatible preprocessing
-        - Model loading
-        - Vulnerability probability
-        - Configured classification threshold
-    """
-
-    def __init__(self) -> None:
-        self.predict_function = None
+    def __init__(self):
+        self.api_url = (
+            __import__("os").environ.get("HF_VULNERABILITY_API_URL", "")
+            .strip()
+            .rstrip("/")
+        )
+        self.client = None
         self.model_source = "unavailable"
 
-        self.allow_fallback = getattr(
-            settings,
-            "ALLOW_ML_DEMO_FALLBACK",
-            False,
+    def _get_client(self):
+        if not self.api_url:
+            raise RuntimeError(
+                "HF_VULNERABILITY_API_URL is not configured in Railway."
+            )
+
+        if self.client is None:
+            from gradio_client import Client
+
+            # The Space endpoint is public; no token argument is needed.
+            self.client = Client(self.api_url)
+
+        self.model_source = "trained"
+        return self.client
+
+    def predict(self, code: str) -> dict[str, Any]:
+
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("Code must not be empty.")
+
+        client = self._get_client()
+
+        result = client.predict(
+            code=code,
+            api_name="/predict_vulnerability",
         )
 
-        self._try_load_trained_model()
+        # Handle JSON returned as a string.
+        if isinstance(result, str):
+            result = json.loads(result)
 
-    def _try_load_trained_model(self) -> None:
-        inference_file = MODEL_PACKAGE_DIR / "inference.py"
-        config_file = MODEL_PACKAGE_DIR / "inference_config.json"
-        label_file = MODEL_PACKAGE_DIR / "label_map.json"
-        weights_file = MODEL_DIR / "model.safetensors"
-        pytorch_weights = MODEL_DIR / "pytorch_model.bin"
+        # Some Gradio outputs may wrap the actual JSON in a list.
+        if isinstance(result, list) and len(result) == 1:
+            result = result[0]
 
-        required_files = [
-            inference_file,
-            config_file,
-            label_file,
-        ]
-
-        missing_files = [
-            str(path)
-            for path in required_files
-            if not path.is_file()
-        ]
-
-        has_weights = (
-            weights_file.is_file()
-            or pytorch_weights.is_file()
-        )
-
-        if missing_files or not has_weights:
-            logger.warning(
-                "Trained Python CodeBERT package is incomplete. "
-                "Missing files: %s. Model directory: %s",
-                missing_files,
-                MODEL_DIR,
-            )
-            self._enable_fallback()
-            return
-
-        try:
-            from app.models.reviewforge_python_codebert_vuln.inference import (
-                predict_python_vulnerability,
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                f"Unexpected Vulnerability Space response: {result!r}"
             )
 
-            self.predict_function = predict_python_vulnerability
-
-            # Actually load the model now, so we don't report
-            # "trained" if the weights or dependencies are invalid.
-            from app.models.reviewforge_python_codebert_vuln.inference import (
-                load_model,
+        if "vulnerability_score" not in result:
+            raise RuntimeError(
+                f"Space response has no vulnerability_score: {result}"
             )
 
-            load_model()
-
-            self.model_source = "trained"
-
-            logger.info(
-                "Fine-tuned Python CodeBERT model loaded successfully from %s",
-                MODEL_DIR,
+        if "prediction" not in result:
+            raise RuntimeError(
+                f"Space response has no prediction: {result}"
             )
 
-        except Exception as exc:
-            logger.exception(
-                "Could not load the trained Python CodeBERT model: %s",
-                exc,
+        probability = float(result["vulnerability_score"])
+
+        if not 0.0 <= probability <= 1.0:
+            raise RuntimeError(
+                f"Invalid vulnerability score: {probability}"
             )
 
-            self.predict_function = None
-            self._enable_fallback()
+        return result
 
-    def _enable_fallback(self) -> None:
-        if self.allow_fallback:
-            self.model_source = "demo_fallback"
-            logger.warning(
-                "Using demo heuristic fallback. "
-                "These results are NOT trained CodeBERT predictions."
-            )
-        else:
-            self.model_source = "unavailable"
-            logger.warning(
-                "CodeBERT unavailable and demo fallback is disabled."
-            )
-
-    def predict(self, code: str) -> float:
-        """Return P(vulnerable) between 0 and 1."""
-
-        if not code or not code.strip():
-            return 0.0
-
-        if self.model_source == "trained":
-            try:
-                result = self.predict_function(code)
-
-                probability = float(
-                    result["vulnerability_score"]
-                )
-
-                return max(0.0, min(1.0, probability))
-
-            except Exception as exc:
-                logger.exception(
-                    "Trained CodeBERT prediction failed: %s",
-                    exc,
-                )
-
-                self.predict_function = None
-                self._enable_fallback()
-
-        if self.model_source == "demo_fallback":
-            return self._predict_heuristic(code)
-
-        return 0.0
-
-    @staticmethod
-    def _predict_heuristic(code: str) -> float:
-        """
-        Transparent demo heuristic.
-
-        This is NOT a neural network and must not be presented
-        as a trained CodeBERT prediction.
-        """
-
-        risky_patterns = [
-            r"\beval\(",
-            r"\bexec\(",
-            r"os\.system\(",
-            r"subprocess\.(call|Popen|run)\(.*shell\s*=\s*True",
-            r"pickle\.loads?\(",
-            r"\bstrcpy\(",
-            r"\bstrcat\(",
-            r"\bgets\(",
-            r"\bmemcpy\(",
-            r"SELECT .* \+ .*",
-            r"f\"[^\"]*\{.*\}[^\"]*\"\s*\.execute",
-            r"\.format\(.*\)\s*\.execute",
-            r"password\s*=\s*[\"'][^\"']+[\"']",
-            r"secret\s*=\s*[\"'][^\"']+[\"']",
-            r"TODO|FIXME|XXX",
-            r"except\s*:\s*pass",
-            r"\bmalloc\(.*\)\s*;?\s*$",
-        ]
-
-        score = sum(
-            1
-            for pattern in risky_patterns
-            if re.search(pattern, code, re.IGNORECASE)
-        )
-
-        return min(0.95, 0.08 * score) if score else 0.05
-
-
-# ---------------------------------------------------------------------
-# Cached model instance
-# ---------------------------------------------------------------------
 
 @lru_cache(maxsize=1)
 def get_model() -> CodeBertModelWrapper:
     return CodeBertModelWrapper()
 
 
-# ---------------------------------------------------------------------
-# GitHub patch processing
-# ---------------------------------------------------------------------
-
 def _extract_added_lines(patch: str) -> str:
-    """
-    Extract added lines from a GitHub unified diff.
-
-    Removed lines and diff metadata are ignored.
-    """
-
     added_lines = []
 
     for line in patch.splitlines():
-
         if line.startswith("+++"):
             continue
 
@@ -276,143 +116,90 @@ def _extract_added_lines(patch: str) -> str:
     return "\n".join(added_lines).strip()
 
 
-# ---------------------------------------------------------------------
-# Label conversion
-# ---------------------------------------------------------------------
+def _get_label(result: dict[str, Any]) -> str:
 
-def _get_label(
-    probability: float,
-    model_result: dict[str, Any] | None = None,
-) -> str:
-    """
-    Convert model output into the labels expected by ReviewForge.
+    prediction = str(result.get("prediction", "")).strip().lower()
 
-    The trained package already applies its validation-selected
-    threshold, so its prediction label is preferred.
-    """
+    if "non" in prediction or "safe" in prediction:
+        return "non_vulnerable"
 
-    if model_result:
-        prediction = str(
-            model_result.get("prediction", "")
-        ).strip().lower()
+    if "vulnerable" in prediction:
+        return "vulnerable"
 
-        if "non" in prediction or "safe" in prediction:
-            return "non_vulnerable"
-
-        if "vulnerable" in prediction:
-            return "vulnerable"
-
-    # Demo fallback classification threshold.
-    return (
-        "vulnerable"
-        if probability >= 0.5
-        else "non_vulnerable"
+    raise RuntimeError(
+        f"Unknown prediction label returned by Space: {prediction}"
     )
 
-
-# ---------------------------------------------------------------------
-# Main public function
-# ---------------------------------------------------------------------
 
 def predict_files(
     files: list[dict],
 ) -> tuple[list[FilePrediction], str]:
     """
-    Analyze changed files in a GitHub pull request.
+    Analyze changed Python files using the deployed Hugging Face
+    Vulnerability Space.
 
-    Input:
-        [
-            {
-                "filename": "app.py",
-                "patch": "@@ ... "
-            }
-        ]
-
-    Output:
+    Returns:
         (predictions, model_source)
 
-    The trained model is used only for Python files.
-    The demo fallback retains the previous heuristic behavior.
+    model_source:
+        trained
+        unavailable
     """
 
     wrapper = get_model()
-
     predictions: list[FilePrediction] = []
+
+    if not wrapper.api_url:
+        logger.error(
+            "HF_VULNERABILITY_API_URL is missing. "
+            "Vulnerability prediction is unavailable."
+        )
+        return predictions, "unavailable"
 
     for file_data in files:
 
-        filename = str(
-            file_data.get("filename") or "unknown"
-        )
+        filename = str(file_data.get("filename") or "unknown")
+
+        # The fine-tuned model supports Python files only.
+        if Path(filename).suffix.lower() != ".py":
+            continue
 
         patch = file_data.get("patch") or ""
-
         added_lines = _extract_added_lines(patch)
 
         if not added_lines:
             continue
 
-        is_python = Path(filename).suffix.lower() == ".py"
-
-        # The fine-tuned model was trained for Python only.
-        # Never apply it to Java, C++, or JavaScript.
-        if wrapper.model_source == "trained" and not is_python:
-            continue
-
-        if wrapper.model_source == "unavailable":
-            continue
-
         try:
-            # The exported inference package performs its own
-            # training-compatible preprocessing and tokenization.
-            probability = wrapper.predict(added_lines)
+            result = wrapper.predict(added_lines)
 
-            # If the trained model failed and fallback is disabled,
-            # do not create a misleading prediction.
-            if wrapper.model_source == "unavailable":
-                continue
-
-            model_result = None
-
-            # Get the actual trained model label and threshold.
-            if wrapper.model_source == "trained":
-                model_result = wrapper.predict_function(
-                    added_lines
-                )
-
-                probability = float(
-                    model_result["vulnerability_score"]
-                )
-
-            predicted_label = _get_label(
-                probability,
-                model_result,
-            )
+            probability = float(result["vulnerability_score"])
+            label = _get_label(result)
 
             predictions.append(
                 FilePrediction(
                     filename=filename,
-                    vulnerable_probability=round(
-                        probability,
-                        4,
-                    ),
-                    predicted_label=predicted_label,
+                    vulnerable_probability=round(probability, 4),
+                    predicted_label=label,
                 )
             )
 
             logger.info(
-                "File prediction: filename=%s probability=%.4f "
-                "label=%s source=%s",
+                "Hugging Face CodeBERT prediction: "
+                "filename=%s probability=%.4f label=%s",
                 filename,
                 probability,
-                predicted_label,
-                wrapper.model_source,
+                label,
             )
 
         except Exception:
             logger.exception(
-                "Prediction failed for file: %s",
+                "Hugging Face vulnerability prediction failed for %s",
                 filename,
             )
 
-    return predictions, wrapper.model_source
+    if wrapper.model_source == "trained":
+        return predictions, "trained"
+
+    return predictions, "unavailable"
+
