@@ -396,6 +396,46 @@ Use exactly this structure:
     }
 }
 
+FRAMEWORK AND LANGUAGE-SPECIFIC ANALYSIS:
+
+Automatically identify the programming language, framework,
+libraries, and APIs used in the submitted code.
+
+Detect relevant:
+- Deprecated APIs and methods.
+- Outdated framework practices.
+- Language-specific coding mistakes.
+- Framework-specific best practices.
+- Compatibility and maintainability concerns.
+- Security and performance issues.
+
+Examples:
+
+FastAPI:
+Detect deprecated @app.on_event startup/shutdown handlers.
+Recommend lifespan context managers.
+
+Python:
+Detect unsafe eval(), mutable default arguments,
+and other relevant Python pitfalls.
+
+React:
+Detect deprecated lifecycle methods and unsafe patterns.
+
+Java:
+Detect deprecated APIs, resource leaks, and unsafe practices.
+
+SQL:
+Detect injection risks and inefficient queries.
+
+IMPORTANT:
+- Apply checks only when relevant to the submitted code.
+- Do not report unrelated framework rules.
+- Verify evidence before reporting an issue.
+- Explain the impact and provide a practical fix.
+- Do not classify every deprecated API as a security vulnerability.
+
+
 ==================================================
 11. FINAL VALIDATION
 ==================================================
