@@ -169,6 +169,18 @@ Return exactly this JSON structure:
   ]
 }
 
+FALSE POSITIVE PREVENTION:
+
+- Never report a potential issue without verifying it against the supplied code.
+- Understand pathlib parent indexing correctly:
+  parent refers to parents[0], and parents[1] refers to the second ancestor.
+- Evaluate file paths using the actual file location and intended directory.
+- Do not flag correct path calculations as fragile without evidence.
+- Treat insecure hardcoded JWT defaults as Security findings when production exposure is possible.
+- Distinguish security vulnerabilities from general recommendations.
+- Recommendations must not substitute for detected issues.
+- Do not award a high quality score when significant security issues exist.
+
 FINAL VALIDATION:
 
 Before returning the JSON:
