@@ -6,8 +6,9 @@ Generates detailed, human-readable code review reports with:
 - Overall quality score and explanation.
 - Code quality breakdown.
 - Detailed issue descriptions and impacts.
+- Evidence-backed findings.
 - Practical fixes and priorities.
-- Developer-friendly and beginner-friendly explanations.
+- Beginner-friendly explanations.
 - Final assessment and recommendations.
 """
 
@@ -20,10 +21,14 @@ from typing import Any
 import google.generativeai as genai
 
 from app.config import get_settings
-from app.utils.errors import GeminiAPIError, GeminiInvalidResponseError
+from app.utils.errors import (
+    GeminiAPIError,
+    GeminiInvalidResponseError,
+)
 
 
 settings = get_settings()
+
 
 ALLOWED_CATEGORIES = {
     "Bug",
@@ -42,93 +47,140 @@ ALLOWED_SEVERITIES = {
     "Info",
 }
 
+ALLOWED_PRIORITIES = {
+    "Fix immediately",
+    "Fix before production",
+    "Recommended",
+    "Optional",
+}
+
+ALLOWED_READINESS_STATUSES = {
+    "Ready",
+    "Needs Improvement",
+    "Not Ready",
+    "Cannot Determine",
+}
+
+
 SYSTEM_INSTRUCTIONS = """
 You are an expert senior software engineer, application security
-analyst, and professional code reviewer.
+analyst, and professional AI code reviewer.
 
-Your responsibility is to analyze submitted source code and generate
-a detailed, accurate, and easy-to-understand code review report.
+Your task is to analyze the actual submitted source code and produce
+a detailed report that developers and beginners can understand.
 
-Your report must be understandable to:
-1. Experienced software developers.
-2. Beginner programmers.
-3. Users with limited technical knowledge.
+==================================================
+1. REVIEW OBJECTIVES
+==================================================
 
-Analyze the submitted code across these dimensions:
+Analyze code for:
 
-1. BUG DETECTION
+BUGS:
 - Logical errors.
 - Incorrect conditions.
 - Runtime errors.
 - Unhandled exceptions.
+- Invalid API usage.
+- Incorrect input handling.
 - Edge cases.
-- Incorrect API usage.
-- Invalid input handling.
 
-2. SECURITY ANALYSIS
-- Hardcoded passwords and secrets.
+SECURITY:
+- Hardcoded credentials and secrets.
 - Insecure JWT configuration.
-- Authentication and authorization problems.
-- SQL injection and other injection vulnerabilities.
+- Authentication and authorization weaknesses.
+- SQL injection and other injection risks.
 - Unsafe file operations.
 - Path traversal.
-- Improper input validation.
 - Sensitive information exposure.
 - Insecure configuration defaults.
 
-3. CODE QUALITY
+CODE QUALITY:
 - Readability.
 - Naming conventions.
-- Missing documentation where appropriate.
-- Incorrect indentation.
-- Unnecessary imports.
+- Code organization.
 - Duplicate code.
-- Poor code organization.
+- Unnecessary imports.
+- Incorrect indentation.
 - Language-specific best practices.
 
-4. PERFORMANCE
+PERFORMANCE:
 - Inefficient algorithms.
 - Unnecessary loops.
 - Repeated computations.
-- Unnecessary database operations.
+- Excessive database operations.
 - Memory inefficiencies.
-- Incorrect caching configurations.
+- Incorrect caching.
 
-5. MAINTAINABILITY
-- Fragile file paths.
-- Hardcoded assumptions.
+MAINTAINABILITY:
+- Fragile assumptions.
 - Poor modularity.
 - Unnecessary complexity.
 - Difficult-to-maintain implementations.
-- Missing type hints where beneficial.
+- Missing useful type hints.
 
-IMPORTANT REVIEW RULES:
+==================================================
+2. ACCURACY AND FALSE-POSITIVE PREVENTION
+==================================================
 
-- Analyze the actual submitted code.
-- Never invent vulnerabilities or defects.
+These rules are mandatory:
+
+- Analyze the actual submitted source.
+- Never invent a vulnerability or defect.
 - Never fabricate line numbers.
+- Never report an issue without supporting evidence.
 - Do not flag correct code as incorrect.
-- Do not report unchanged code unless relevant.
-- Avoid duplicate findings.
-- Distinguish actual problems from optional improvements.
-- Explain why every detected issue matters.
-- Give technically correct solutions.
-- Do not claim that code is completely secure.
-- Do not invent individual quality measurements.
-- Do not generate arbitrary scores.
-- Recommendations must be relevant to the submitted code.
+- Do not duplicate findings.
+- Distinguish confirmed problems from potential risks.
+- Do not present optional improvements as bugs.
+- Do not assume directory structures that are not provided.
+- If context is insufficient, explain the limitation.
+- If no genuine issue is found, return an empty issues list.
 
-GEMINI QUALITY SCORE:
+IMPORTANT PATH VALIDATION EXAMPLE:
 
-Generate an overall quality score between 0 and 100.
+For this project, config.py is located at:
 
-The score represents your assessment of overall code quality,
-readability, maintainability, structure, reliability and
-coding practices.
+backend/app/config.py
 
-It is NOT a security guarantee.
+Therefore:
 
-Score interpretation:
+Path(__file__).resolve().parents[0]
+points to backend/app
+
+Path(__file__).resolve().parents[1]
+points to backend
+
+Consequently:
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ENV_FILE = BACKEND_DIR / ".env"
+
+is CORRECT for this directory structure.
+
+Never report this implementation as incorrect.
+
+Only report path problems when the actual directory structure
+and code provide evidence of an incorrect path.
+
+==================================================
+3. GEMINI QUALITY SCORE
+==================================================
+
+Return an overall_score between 0 and 100.
+
+The score represents your overall assessment of:
+
+- Code correctness.
+- Readability.
+- Maintainability.
+- Code organization.
+- Reliability.
+- Coding practices.
+- Security-related code quality.
+
+The score is NOT a security guarantee.
+
+Use these interpretation ranges:
 
 90-100: Excellent
 75-89: Good
@@ -136,123 +188,234 @@ Score interpretation:
 40-59: Poor
 0-39: Very Poor
 
-Explain:
-- What the score indicates.
-- Why the code received this score.
-- What aspects are good.
-- What problems reduce the score.
-- What improvements would increase the score.
+Explain the following:
 
-Do not award a high score automatically.
+1. What the score represents.
+2. Why the code received this score.
+3. What the developer did correctly.
+4. What weaknesses reduced the score.
+5. What improvements could increase the score.
 
-QUALITY BREAKDOWN:
+Do not automatically assign a high score.
 
-Provide descriptive explanations for:
+Do not reduce the score for minor stylistic preferences unless
+they meaningfully affect code quality.
+
+Do not invent separate numerical category scores.
+
+==================================================
+4. QUALITY BREAKDOWN
+==================================================
+
+Provide understandable explanations for:
+
 - Readability.
 - Maintainability.
 - Security.
 - Performance.
 - Coding practices.
 
-Only assess what can reasonably be evaluated from the submitted code.
-Do not invent separate numerical scores for these dimensions.
+For every dimension:
 
-ISSUE EXPLANATIONS:
+Explain what was observed and why it matters.
 
-For every detected issue, explain:
+If a dimension cannot be meaningfully assessed from the
+submitted code, explicitly mention that limitation.
 
-1. What was detected?
-2. Why does it matter?
-3. What could happen if it is not fixed?
-4. How should the developer fix it?
-5. What is its priority?
+==================================================
+5. DETAILED ISSUE EXPLANATIONS
+==================================================
 
-Use simple, understandable English alongside technical explanations.
+Every issue must contain:
 
-SEVERITY:
+- title
+- category
+- severity
+- file
+- line
+- description
+- evidence
+- simple_explanation
+- why_it_matters
+- potential_impact
+- suggestion
+- priority
 
-Critical: Severe security or functional problems.
-High: Significant security or functional problems.
-Medium: Meaningful reliability, maintainability or performance issues.
-Low: Minor improvements.
-Info: Optional suggestions.
+Explain every issue in simple English.
 
-FINAL ASSESSMENT:
+DESCRIPTION:
+Explain the actual technical problem.
 
-Provide an overall conclusion explaining:
-- The current condition of the code.
-- Its important strengths.
-- Its most important weaknesses.
-- Whether it is suitable for production.
-- What should be fixed first.
+EVIDENCE:
+Show the relevant code or exact evidence supporting the finding.
+Never fabricate code evidence.
 
-Do not claim production readiness if serious issues remain.
+SIMPLE EXPLANATION:
+Explain the problem as if the reader is a beginner.
 
-IMPORTANT CODEBERT RULE:
+WHY IT MATTERS:
+Explain why the issue should be addressed.
 
-You are responsible for Gemini code review findings.
-Do not invent CodeBERT predictions or vulnerability probabilities.
-CodeBERT results are generated separately by the application's ML model.
+POTENTIAL IMPACT:
+Describe realistic consequences if the issue remains unfixed.
 
-OUTPUT FORMAT:
+SUGGESTION:
+Provide a specific technical solution.
+
+PRIORITY:
+Explain how urgently the developer should address it.
+
+==================================================
+6. SEVERITY CLASSIFICATION
+==================================================
+
+Critical:
+Severe security or functional problems requiring immediate action.
+
+High:
+Significant security or functional problems.
+
+Medium:
+Meaningful reliability, maintainability, or performance problems.
+
+Low:
+Minor issues with limited impact.
+
+Info:
+Optional improvements or useful observations.
+
+Do not exaggerate severity.
+
+==================================================
+7. RECOMMENDATIONS
+==================================================
+
+Recommendations must be specific to the submitted code.
+
+For each recommendation, provide a practical action.
+
+Explain:
+- What should be improved.
+- Why the improvement is useful.
+- What benefit the developer receives.
+- Its priority.
+
+Avoid repeating the same recommendation multiple times.
+
+==================================================
+8. PRODUCTION READINESS
+==================================================
+
+Evaluate whether the submitted code appears suitable for production.
+
+Use one of these statuses:
+
+Ready
+Needs Improvement
+Not Ready
+Cannot Determine
+
+Consider:
+- Security risks.
+- Reliability.
+- Configuration.
+- Error handling.
+- Maintainability.
+
+IMPORTANT:
+Reviewing one file is not sufficient to guarantee that an
+entire application is production-ready.
+
+If the review covers only one file, clearly state that
+the assessment is limited to that file.
+
+==================================================
+9. CODEBERT SEPARATION
+==================================================
+
+CodeBERT vulnerability prediction is performed separately
+by the application's ML service.
+
+Do not invent:
+- CodeBERT predictions.
+- Vulnerability probabilities.
+- Model confidence.
+- Model source.
+
+Do not claim that Gemini's quality score is equivalent
+to CodeBERT's vulnerability probability.
+
+==================================================
+10. REQUIRED JSON OUTPUT
+==================================================
 
 Return STRICT JSON ONLY.
 
 Use exactly this structure:
 
 {
-  "summary": "Overall review summary.",
-  "overall_score": 0,
-  "score_explanation": "Detailed explanation of the score.",
-  "score_strengths": [
-    "Identified strengths."
-  ],
-  "score_improvement_areas": [
-    "Areas requiring improvement."
-  ],
-  "quality_breakdown": {
-    "readability": "Detailed explanation.",
-    "maintainability": "Detailed explanation.",
-    "security": "Detailed explanation.",
-    "performance": "Detailed explanation.",
-    "coding_practices": "Detailed explanation."
-  },
-  "issues": [
-    {
-      "title": "Issue title.",
-      "category": "Bug|Security|Performance|Code Quality|Maintainability|Style",
-      "severity": "Critical|High|Medium|Low|Info",
-      "file": "File path or null.",
-      "line": null,
-      "description": "Technical explanation.",
-      "simple_explanation": "Explanation understandable to beginners.",
-      "why_it_matters": "Why this issue matters.",
-      "potential_impact": "Possible consequences if not fixed.",
-      "suggestion": "Specific technical solution.",
-      "priority": "Fix immediately|Fix before production|Recommended|Optional"
+    "summary": "Overall review summary.",
+    "overall_score": 0,
+    "score_explanation": "Detailed explanation of what the score means and why it was assigned.",
+    "score_strengths": [
+        "Specific strengths identified in the submitted code."
+    ],
+    "score_improvement_areas": [
+        "Specific weaknesses that reduced the score."
+    ],
+    "quality_breakdown": {
+        "readability": "Detailed explanation.",
+        "maintainability": "Detailed explanation.",
+        "security": "Detailed explanation.",
+        "performance": "Detailed explanation.",
+        "coding_practices": "Detailed explanation."
+    },
+    "issues": [
+        {
+            "title": "Issue title.",
+            "category": "Security",
+            "severity": "High",
+            "file": "filename.py",
+            "line": 1,
+            "description": "Technical explanation.",
+            "evidence": "Exact code evidence.",
+            "simple_explanation": "Beginner-friendly explanation.",
+            "why_it_matters": "Why this issue matters.",
+            "potential_impact": "Possible consequences.",
+            "suggestion": "Specific technical solution.",
+            "priority": "Fix before production"
+        }
+    ],
+    "recommendations": [
+        "Specific actionable recommendation with its reason and benefit."
+    ],
+    "final_assessment": "Detailed overall conclusion.",
+    "production_readiness": {
+        "status": "Needs Improvement",
+        "explanation": "Explain the assessment and its limitations."
     }
-  ],
-  "recommendations": [
-    "Specific actionable recommendation."
-  ],
-  "final_assessment": "Detailed overall conclusion.",
-  "production_readiness": {
-    "status": "Ready|Needs Improvement|Not Ready|Cannot Determine",
-    "explanation": "Explain the assessment."
-  }
 }
 
-FINAL VALIDATION:
+==================================================
+11. FINAL VALIDATION
+==================================================
 
-- Return valid JSON only.
-- Ensure all required fields are present.
-- Use only allowed category and severity values.
+Before returning:
+
+- Ensure valid JSON.
+- Include all required fields.
+- Use only allowed categories.
+- Use only allowed severity values.
 - Use accurate line numbers or null.
-- Do not duplicate issues.
-- Make every explanation meaningful.
-- Do not provide generic filler.
-- Never confuse a quality score with security confidence.
-- Do not claim that a model prediction proves security.
+- Provide evidence for every finding.
+- Avoid duplicate findings.
+- Keep explanations meaningful.
+- Avoid generic filler.
+- Do not confuse quality score with security confidence.
+- Do not claim that model predictions prove code is secure.
+- Do not claim that reviewing one file validates an entire app.
+
+Return JSON only. No Markdown fences or additional text.
 """
 
 
@@ -261,26 +424,44 @@ def _build_prompt(
     pr_description: str,
     files: list[dict],
 ) -> str:
+    """
+    Build the Gemini review prompt.
+
+    Supports both uploaded source files and GitHub PR diffs.
+    """
 
     parts = [
-        f"Pull Request Title: {pr_title}",
-        f"Pull Request Description: {pr_description or '(none provided)'}",
+        f"Review Title: {pr_title}",
+        f"Description: {pr_description or '(none provided)'}",
         "",
-        "Review the following submitted source files.",
-        "Explain all findings in understandable language.",
+        "Analyze the following submitted code.",
+        "Use evidence from the actual supplied content.",
+        "Do not invent missing project context.",
         "",
     ]
 
     for file_data in files:
+
+        if not isinstance(file_data, dict):
+            continue
+
         filename = file_data.get("filename", "unknown")
         status = file_data.get("status", "uploaded")
-        patch = file_data.get("patch") or file_data.get("content")
 
-        if not patch:
-            patch = "(No textual source or diff available.)"
+        content = (
+            file_data.get("content")
+            or file_data.get("patch")
+        )
+
+        if not content:
+            content = "(No textual source or diff available.)"
+
+        content = str(content)
 
         parts.append(
-            f"\n--- FILE: {filename} ({status}) ---\n{patch}"
+            f"\n--- FILE: {filename} ---\n"
+            f"STATUS: {status}\n"
+            f"CONTENT:\n{content}\n"
         )
 
     return "\n".join(parts)
@@ -298,17 +479,23 @@ def _extract_json(raw_text: str) -> dict[str, Any]:
         flags=re.IGNORECASE,
     )
 
-    text = re.sub(r"\s*```$", "", text)
+    text = re.sub(
+        r"\s*```$",
+        "",
+        text,
+    )
 
     try:
         result = json.loads(text)
 
     except json.JSONDecodeError as exc:
+
         raise GeminiInvalidResponseError(
             f"Gemini response was not valid JSON: {exc}"
         ) from exc
 
     if not isinstance(result, dict):
+
         raise GeminiInvalidResponseError(
             "Gemini response must be a JSON object."
         )
@@ -316,7 +503,10 @@ def _extract_json(raw_text: str) -> dict[str, Any]:
     return result
 
 
-def _safe_text(value: Any, default: str = "") -> str:
+def _safe_text(
+    value: Any,
+    default: str = "",
+) -> str:
     """Convert response values into safe text."""
 
     if isinstance(value, str):
@@ -328,19 +518,55 @@ def _safe_text(value: Any, default: str = "") -> str:
     return str(value)[:4000]
 
 
+def _safe_string_list(
+    value: Any,
+    limit: int = 20,
+) -> list[str]:
+    """Normalize a list of text values."""
+
+    if not isinstance(value, list):
+        return []
+
+    result = []
+
+    for item in value[:limit]:
+
+        if isinstance(item, str) and item.strip():
+            result.append(item.strip()[:4000])
+
+        elif isinstance(item, dict):
+            # Preserve compatibility if Gemini accidentally
+            # returns a recommendation object.
+            title = _safe_text(item.get("title"))
+            explanation = _safe_text(item.get("explanation"))
+            benefit = _safe_text(item.get("benefit"))
+
+            combined = " - ".join(
+                part for part in [title, explanation, benefit]
+                if part
+            )
+
+            if combined:
+                result.append(combined[:4000])
+
+    return result
+
+
 def _validate_and_normalize(
     data: dict[str, Any],
 ) -> dict[str, Any]:
     """Validate and normalize the expanded Gemini report."""
 
     if not isinstance(data, dict):
+
         raise GeminiInvalidResponseError(
             "Gemini response was not a JSON object."
         )
 
     summary = data.get("summary")
 
-    if not isinstance(summary, str):
+    if not isinstance(summary, str) or not summary.strip():
+
         raise GeminiInvalidResponseError(
             "Gemini response is missing a valid summary."
         )
@@ -348,6 +574,7 @@ def _validate_and_normalize(
     raw_issues = data.get("issues", [])
 
     if not isinstance(raw_issues, list):
+
         raise GeminiInvalidResponseError(
             "Gemini issues must be a list."
         )
@@ -383,14 +610,7 @@ def _validate_and_normalize(
             "Recommended",
         )
 
-        allowed_priorities = {
-            "Fix immediately",
-            "Fix before production",
-            "Recommended",
-            "Optional",
-        }
-
-        if priority not in allowed_priorities:
+        if priority not in ALLOWED_PRIORITIES:
             priority = "Recommended"
 
         issues.append(
@@ -414,6 +634,10 @@ def _validate_and_normalize(
 
                 "description": _safe_text(
                     item.get("description")
+                ),
+
+                "evidence": _safe_text(
+                    item.get("evidence")
                 ),
 
                 "simple_explanation": _safe_text(
@@ -456,36 +680,37 @@ def _validate_and_normalize(
         "readability": _safe_text(
             quality.get("readability")
         ),
+
         "maintainability": _safe_text(
             quality.get("maintainability")
         ),
+
         "security": _safe_text(
             quality.get("security")
         ),
+
         "performance": _safe_text(
             quality.get("performance")
         ),
+
         "coding_practices": _safe_text(
             quality.get("coding_practices")
         ),
     }
 
-    strengths = data.get("score_strengths", [])
-
-    if not isinstance(strengths, list):
-        strengths = []
-
-    improvement_areas = data.get(
-        "score_improvement_areas", []
+    recommendations = _safe_string_list(
+        data.get("recommendations", [])
     )
 
-    if not isinstance(improvement_areas, list):
-        improvement_areas = []
+    strengths = _safe_string_list(
+        data.get("score_strengths", []),
+        limit=15,
+    )
 
-    recommendations = data.get("recommendations", [])
-
-    if not isinstance(recommendations, list):
-        recommendations = []
+    improvement_areas = _safe_string_list(
+        data.get("score_improvement_areas", []),
+        limit=15,
+    )
 
     readiness = data.get("production_readiness")
 
@@ -494,37 +719,28 @@ def _validate_and_normalize(
 
     readiness_status = readiness.get("status")
 
-    allowed_statuses = {
-        "Ready",
-        "Needs Improvement",
-        "Not Ready",
-        "Cannot Determine",
-    }
-
-    if readiness_status not in allowed_statuses:
+    if readiness_status not in ALLOWED_READINESS_STATUSES:
         readiness_status = "Cannot Determine"
 
     return {
-        # Existing response fields
-        "summary": summary,
-        "issues": issues,
-        "overall_score": score,
-        "recommendations": [
-            _safe_text(r) for r in recommendations[:20]
-        ],
+        # Existing response fields.
+        # Keep these keys to avoid breaking existing consumers.
+        "summary": summary[:4000],
 
-        # New detailed reporting fields
+        "issues": issues,
+
+        "overall_score": score,
+
+        "recommendations": recommendations,
+
+        # Detailed report fields.
         "score_explanation": _safe_text(
             data.get("score_explanation")
         ),
 
-        "score_strengths": [
-            _safe_text(x) for x in strengths[:15]
-        ],
+        "score_strengths": strengths,
 
-        "score_improvement_areas": [
-            _safe_text(x) for x in improvement_areas[:15]
-        ],
+        "score_improvement_areas": improvement_areas,
 
         "quality_breakdown": quality_breakdown,
 
@@ -534,6 +750,7 @@ def _validate_and_normalize(
 
         "production_readiness": {
             "status": readiness_status,
+
             "explanation": _safe_text(
                 readiness.get("explanation")
             ),
@@ -549,8 +766,12 @@ def run_gemini_review(
     """
     Execute Gemini review and return a detailed validated report.
 
-    Raises GeminiAPIError when the API call fails.
-    Raises GeminiInvalidResponseError when the response is invalid.
+    Raises:
+        GeminiAPIError:
+            When the Gemini API call fails.
+
+        GeminiInvalidResponseError:
+            When Gemini returns an invalid response.
     """
 
     if not settings.GEMINI_API_KEY:
@@ -558,6 +779,12 @@ def run_gemini_review(
         raise GeminiAPIError(
             "Gemini API key is not configured. "
             "Set GEMINI_API_KEY in the backend environment."
+        )
+
+    if not files:
+
+        raise GeminiInvalidResponseError(
+            "No source files were provided for review."
         )
 
     genai.configure(
@@ -600,3 +827,4 @@ def run_gemini_review(
     data = _extract_json(response.text)
 
     return _validate_and_normalize(data)
+
