@@ -207,21 +207,23 @@ Do not invent separate numerical category scores.
 4. QUALITY BREAKDOWN
 ==================================================
 
-Provide understandable explanations for:
+Provide understandable explanations for ALL SIX dimensions:
 
+- Correctness.
 - Readability.
 - Maintainability.
 - Security.
 - Performance.
 - Coding practices.
 
-For every dimension:
+For every dimension, explain what was observed and why it matters.
 
-Explain what was observed and why it matters.
+Correctness must always be included. Assess logic, control flow,
+input/output behavior, error handling, and edge cases visible in the
+submitted code.
 
-If a dimension cannot be meaningfully assessed from the
-submitted code, explicitly mention that limitation.
-
+If a dimension cannot be meaningfully assessed from the submitted code,
+explicitly state the limitation instead of guessing. Do not omit a category.
 ==================================================
 5. DETAILED ISSUE EXPLANATIONS
 ==================================================
@@ -356,7 +358,13 @@ Use exactly this structure:
 {
     "summary": "Overall review summary.",
     "overall_score": 0,
-    "score_explanation": "Detailed explanation of what the score means and why it was assigned.",
+    "score_explanation": {
+        "interpretation": "What the score means.",
+        "why": "Why this score was assigned based on the submitted code.",
+        "strengths": ["Specific strengths."],
+        "weaknesses": ["Specific weaknesses, or an explicit statement if none were identified."],
+        "improvements": ["Actionable improvements."]
+    },
     "score_strengths": [
         "Specific strengths identified in the submitted code."
     ],
@@ -364,6 +372,7 @@ Use exactly this structure:
         "Specific weaknesses that reduced the score."
     ],
     "quality_breakdown": {
+        "correctness": "Explain correctness, logic, error handling, and edge cases, or state the evidence limitation.",
         "readability": "Detailed explanation.",
         "maintainability": "Detailed explanation.",
         "security": "Detailed explanation.",
@@ -389,7 +398,14 @@ Use exactly this structure:
     "recommendations": [
         "Specific actionable recommendation with its reason and benefit."
     ],
-    "final_assessment": "Detailed overall conclusion.",
+    "final_assessment": {
+        "overall_quality": "Detailed overall conclusion based on the submitted code.",
+        "key_issues": ["Most important confirmed issues, or state that none were confirmed."],
+        "security_observations": "Evidence-based security observations and review limitations.",
+        "production_readiness": "Explain readiness for the reviewed scope and its limitations.",
+        "first_action": "The single most important next action.",
+        "next_steps": ["Concrete next steps."]
+    },
     "production_readiness": {
         "status": "Needs Improvement",
         "explanation": "Explain the assessment and its limitations."
@@ -746,31 +762,27 @@ def _validate_and_normalize(
         score = max(0, min(100, int(score)))
 
     quality = data.get("quality_breakdown")
-
     if not isinstance(quality, dict):
         quality = {}
 
-    quality_breakdown = {
-        "readability": _safe_text(
-            quality.get("readability")
-        ),
-
-        "maintainability": _safe_text(
-            quality.get("maintainability")
-        ),
-
-        "security": _safe_text(
-            quality.get("security")
-        ),
-
-        "performance": _safe_text(
-            quality.get("performance")
-        ),
-
-        "coding_practices": _safe_text(
-            quality.get("coding_practices")
-        ),
-    }
+    # Do not invent a positive or negative correctness conclusion when
+    # Gemini omits the category. Make the missing assessment explicit.
+    quality_breakdown = {}
+    for key, label in (
+        ("correctness", "correctness"),
+        ("readability", "readability"),
+        ("maintainability", "maintainability"),
+        ("security", "security"),
+        ("performance", "performance"),
+        ("coding_practices", "coding practices"),
+    ):
+        assessment = _safe_text(quality.get(key)).strip()
+        if not assessment:
+            assessment = (
+                f"Gemini did not provide a {label} assessment for this review. "
+                "No conclusion can be drawn for this category from the missing assessment."
+            )
+        quality_breakdown[key] = assessment
 
     recommendations = _safe_string_list(
         data.get("recommendations", [])
@@ -786,15 +798,112 @@ def _validate_and_normalize(
         limit=15,
     )
 
-    readiness = data.get("production_readiness")
+    raw_score_explanation = data.get("score_explanation")
+    if isinstance(raw_score_explanation, dict):
+        score_explanation = dict(raw_score_explanation)
+        score_why = _safe_text(
+            score_explanation.get("why")
+            or score_explanation.get("interpretation")
+        )
+        score_strengths = _safe_string_list(
+            score_explanation.get("strengths")
+        ) or strengths
+        score_weaknesses = _safe_string_list(
+            score_explanation.get("weaknesses")
+        ) or improvement_areas
+        score_improvements = _safe_string_list(
+            score_explanation.get("improvements")
+        )
+    else:
+        score_why = _safe_text(raw_score_explanation)
+        score_strengths = strengths
+        score_weaknesses = improvement_areas
+        score_improvements = []
 
+    if not score_why:
+        score_why = (
+            f"Gemini assigned a quality score of {score}/100 based on the "
+            "submitted code. The explanation was not supplied, so the score "
+            "should be interpreted alongside the category assessments and findings."
+            if score is not None
+            else "Gemini did not provide a score explanation."
+        )
+
+    score_explanation = {
+        "interpretation": _safe_text(
+            (raw_score_explanation.get("interpretation") if isinstance(raw_score_explanation, dict) else None)
+            or f"The score represents Gemini's code-quality assessment of the submitted review scope."
+        ),
+        "why": score_why,
+        "strengths": score_strengths,
+        "weaknesses": score_weaknesses,
+        "improvements": score_improvements,
+    }
+
+    raw_assessment = data.get("final_assessment")
+    if isinstance(raw_assessment, dict):
+        final_assessment = dict(raw_assessment)
+    else:
+        final_assessment = {
+            "overall_quality": _safe_text(raw_assessment)
+        }
+
+    readiness = data.get("production_readiness")
     if not isinstance(readiness, dict):
         readiness = {}
 
     readiness_status = readiness.get("status")
-
     if readiness_status not in ALLOWED_READINESS_STATUSES:
         readiness_status = "Cannot Determine"
+
+    readiness_explanation = _safe_text(readiness.get("explanation")).strip()
+    readiness_text = " — ".join(
+        part for part in (readiness_status, readiness_explanation) if part
+    )
+
+    final_quality = _safe_text(final_assessment.get("overall_quality")).strip()
+    if not final_quality:
+        final_quality = _safe_text(summary).strip()
+        if score is not None:
+            final_quality += f" Gemini's overall code-quality score for the submitted scope is {score}/100."
+
+    final_key_issues = _safe_string_list(final_assessment.get("key_issues"))
+    if not final_key_issues:
+        final_key_issues = [
+            issue["title"] for issue in issues if issue.get("title")
+        ]
+    if not final_key_issues and not issues:
+        final_key_issues = ["No evidence-backed issues were confirmed in the submitted review scope."]
+
+    security_observations = _safe_text(
+        final_assessment.get("security_observations")
+        or quality_breakdown.get("security")
+    ).strip()
+
+    first_action = _safe_text(final_assessment.get("first_action")).strip()
+    if not first_action:
+        first_action = (
+            recommendations[0] if recommendations
+            else "Review the submitted findings and run the relevant automated tests before merging or deployment."
+        )
+
+    next_steps = _safe_string_list(final_assessment.get("next_steps"))
+    if not next_steps:
+        next_steps = recommendations[1:] if len(recommendations) > 1 else []
+
+    final_assessment = {
+        "overall_quality": final_quality,
+        "key_issues": final_key_issues,
+        "security_observations": security_observations or (
+            "Security observations are limited to the submitted source and evidence-backed findings. "
+            "This review does not prove the code is secure."
+        ),
+        "production_readiness": _safe_text(
+            final_assessment.get("production_readiness") or readiness_text
+        ),
+        "first_action": first_action,
+        "next_steps": next_steps,
+    }
 
     return {
         # Existing response fields.
@@ -808,9 +917,7 @@ def _validate_and_normalize(
         "recommendations": recommendations,
 
         # Detailed report fields.
-        "score_explanation": _safe_text(
-            data.get("score_explanation")
-        ),
+        "score_explanation": score_explanation,
 
         "score_strengths": strengths,
 
@@ -818,9 +925,7 @@ def _validate_and_normalize(
 
         "quality_breakdown": quality_breakdown,
 
-        "final_assessment": _safe_text(
-            data.get("final_assessment")
-        ),
+        "final_assessment": final_assessment,
 
         "production_readiness": {
             "status": readiness_status,
@@ -901,4 +1006,5 @@ def run_gemini_review(
     data = _extract_json(response.text)
 
     return _validate_and_normalize(data, files)
+
 
