@@ -1,5 +1,7 @@
 from datetime import datetime
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, model_validator
 
 
 class ReviewRequest(BaseModel):
@@ -82,6 +84,73 @@ class GeminiReportOut(BaseModel):
     quality_breakdown: QualityBreakdownOut = QualityBreakdownOut()
     final_assessment: FinalAssessmentOut = FinalAssessmentOut()
     recommendations: list[str] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_gemini_report_shapes(cls, value: Any) -> Any:
+        """
+        Accept both the current Gemini service payload and older stored reports.
+
+        The service currently emits score_explanation/final_assessment as
+        strings, while the API response uses structured objects for the UI.
+        Normalize at the schema boundary so existing database JSON remains
+        readable without a destructive migration.
+        """
+        if not isinstance(value, dict):
+            return value
+
+        data = dict(value)
+
+        score = data.get("score_explanation")
+        if isinstance(score, str):
+            score_data = {"interpretation": score, "why": score}
+        elif isinstance(score, dict):
+            score_data = dict(score)
+        else:
+            score_data = {}
+
+        score_data.setdefault("strengths", data.get("score_strengths") or [])
+        score_data.setdefault("weaknesses", data.get("score_weaknesses") or [])
+        score_data.setdefault("improvements", data.get("score_improvement_areas") or [])
+        data["score_explanation"] = score_data
+
+        assessment = data.get("final_assessment")
+        if isinstance(assessment, str):
+            assessment_data = {"overall_quality": assessment}
+        elif isinstance(assessment, dict):
+            assessment_data = dict(assessment)
+        else:
+            assessment_data = {}
+
+        readiness = data.get("production_readiness")
+        if isinstance(readiness, dict):
+            status = readiness.get("status")
+            explanation = readiness.get("explanation")
+            readiness_parts = [str(part).strip() for part in (status, explanation) if part]
+            if readiness_parts:
+                assessment_data.setdefault(
+                    "production_readiness",
+                    " — ".join(readiness_parts),
+                )
+        elif isinstance(readiness, str) and readiness.strip():
+            assessment_data.setdefault("production_readiness", readiness.strip())
+
+        recommendations = data.get("recommendations")
+        if isinstance(recommendations, list) and recommendations:
+            assessment_data.setdefault("first_action", recommendations[0])
+            assessment_data.setdefault("next_steps", recommendations[1:])
+
+        if not assessment_data.get("key_issues"):
+            raw_issues = data.get("issues")
+            if isinstance(raw_issues, list):
+                assessment_data["key_issues"] = [
+                    issue.get("title")
+                    for issue in raw_issues
+                    if isinstance(issue, dict) and issue.get("title")
+                ]
+
+        data["final_assessment"] = assessment_data
+        return data
 
 
 class ReviewSessionOut(BaseModel):
