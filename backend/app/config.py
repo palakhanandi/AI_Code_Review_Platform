@@ -14,7 +14,7 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-# backend/.env
+# Resolve backend directory and .env file
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR / ".env"
 
@@ -52,11 +52,13 @@ class Settings(BaseSettings):
     CODEBERT_MODEL_NAME: str = "microsoft/codebert-base"
     CODEBERT_MODEL_PATH: str = "../ml/saved_model"
     CODEBERT_MAX_LENGTH: int = 512
-    CODEBERT_SPACE_URL: str = "https://p-alak-reviewforge-vulnerability.hf.space"
+    CODEBERT_SPACE_URL: str = (
+        "https://p-alak-reviewforge-vulnerability.hf.space"
+    )
     HF_TOKEN: str = ""
     CODEBERT_SPACE_TIMEOUT_SECONDS: float = 45.0
-    # Trained weights or the configured hosted model must load successfully.
-    # A heuristic prediction is opt-in and never the default.
+
+    # Demo fallback is disabled by default.
     ALLOW_ML_DEMO_FALLBACK: bool = False
 
     # Review limits
@@ -82,12 +84,29 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def require_secure_production_jwt_secret(self):
-        if self.CODEBERT_SPACE_URL and not self.CODEBERT_SPACE_URL.lower().startswith("https://"):
-            raise ValueError("CODEBERT_SPACE_URL must use HTTPS.")
-        if self.ENVIRONMENT.strip().lower() in {"production", "prod"}:
+    def validate_security_settings(self):
+
+        environment = self.ENVIRONMENT.strip().lower()
+
+        # Validate CodeBERT endpoint
+        if (
+            self.CODEBERT_SPACE_URL
+            and not self.CODEBERT_SPACE_URL.lower().startswith("https://")
+        ):
+            raise ValueError(
+                "CODEBERT_SPACE_URL must use HTTPS."
+            )
+
+        # Production security validation
+        if environment in {"production", "prod"}:
+
+            # Debug must be disabled
             if self.DEBUG:
-                raise ValueError("Production requires DEBUG=False.")
+                raise ValueError(
+                    "Production requires DEBUG=False."
+                )
+
+            # Validate JWT secret
             known_defaults = {
                 "CHANGE_ME_INSECURE_DEV_SECRET",
                 "change-me",
@@ -95,15 +114,47 @@ class Settings(BaseSettings):
                 "development-secret",
                 "test-secret",
             }
+
             secret = self.JWT_SECRET.strip()
-            if secret.lower() in {value.lower() for value in known_defaults} or len(secret.encode("utf-8")) < 32:
+
+            if (
+                secret.lower()
+                in {value.lower() for value in known_defaults}
+                or len(secret.encode("utf-8")) < 32
+            ):
                 raise ValueError(
-                    "Production requires a JWT_SECRET of at least 32 characters "
-                    "that is not a known development or test default."
+                    "Production requires a JWT_SECRET of at least "
+                    "32 characters that is not a known development "
+                    "or test default."
                 )
+
+            # Prevent localhost CORS origins in production
+            for origin in self.CORS_ORIGINS:
+
+                normalized_origin = origin.strip().lower()
+
+                if (
+                    "localhost" in normalized_origin
+                    or "127.0.0.1" in normalized_origin
+                ):
+                    raise ValueError(
+                        "Production CORS_ORIGINS must not contain "
+                        "localhost or 127.0.0.1."
+                    )
+
+            # Require HTTPS for production frontend
+            if not self.FRONTEND_URL.lower().startswith("https://"):
+                raise ValueError(
+                    "Production FRONTEND_URL must use HTTPS."
+                )
+
         return self
 
 
-@lru_cache
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    """
+    Return a cached application settings instance.
+    """
     return Settings()
+
