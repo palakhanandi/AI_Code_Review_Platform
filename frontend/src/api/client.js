@@ -17,6 +17,10 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       localStorage.removeItem('access_token')
+      sessionStorage.setItem(
+        'auth_notice',
+        'Your session is missing or expired. Sign in with GitHub to continue.',
+      )
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login'
       }

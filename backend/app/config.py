@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,7 +52,12 @@ class Settings(BaseSettings):
     CODEBERT_MODEL_NAME: str = "microsoft/codebert-base"
     CODEBERT_MODEL_PATH: str = "../ml/saved_model"
     CODEBERT_MAX_LENGTH: int = 512
-    ALLOW_ML_DEMO_FALLBACK: bool = True
+    CODEBERT_SPACE_URL: str = "https://p-alak-reviewforge-vulnerability.hf.space"
+    HF_TOKEN: str = ""
+    CODEBERT_SPACE_TIMEOUT_SECONDS: float = 45.0
+    # Trained weights or the configured hosted model must load successfully.
+    # A heuristic prediction is opt-in and never the default.
+    ALLOW_ML_DEMO_FALLBACK: bool = False
 
     # Review limits
     MAX_FILES_PER_REVIEW: int = 25
@@ -74,6 +80,28 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def require_secure_production_jwt_secret(self):
+        if self.CODEBERT_SPACE_URL and not self.CODEBERT_SPACE_URL.lower().startswith("https://"):
+            raise ValueError("CODEBERT_SPACE_URL must use HTTPS.")
+        if self.ENVIRONMENT.strip().lower() in {"production", "prod"}:
+            if self.DEBUG:
+                raise ValueError("Production requires DEBUG=False.")
+            known_defaults = {
+                "CHANGE_ME_INSECURE_DEV_SECRET",
+                "change-me",
+                "secret",
+                "development-secret",
+                "test-secret",
+            }
+            secret = self.JWT_SECRET.strip()
+            if secret.lower() in {value.lower() for value in known_defaults} or len(secret.encode("utf-8")) < 32:
+                raise ValueError(
+                    "Production requires a JWT_SECRET of at least 32 characters "
+                    "that is not a known development or test default."
+                )
+        return self
 
 
 @lru_cache

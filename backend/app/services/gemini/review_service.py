@@ -459,6 +459,28 @@ Return JSON only. No Markdown fences or additional text.
 """
 
 
+def _file_evidence(file_data: dict) -> dict[int, str]:
+    """Build verifiable source lines from an uploaded file or unified diff."""
+    source = file_data.get("source")
+    if isinstance(source, str):
+        return {number: line for number, line in enumerate(source.splitlines(), 1)}
+    result: dict[int, str] = {}
+    line_number = 0
+    for line in (file_data.get("patch") or "").splitlines():
+        if line.startswith("@@"):
+            match = re.search(r"\+(\d+)(?:,\d+)?", line)
+            if match:
+                line_number = int(match.group(1))
+        elif line.startswith(("+++", "---", "\\")):
+            continue
+        elif line.startswith("+") or line.startswith(" "):
+            result[line_number] = line[1:]
+            line_number += 1
+        elif line.startswith("-"):
+            continue
+    return result
+
+
 def _build_prompt(
     pr_title: str,
     pr_description: str,
@@ -594,6 +616,7 @@ def _safe_string_list(
 
 def _validate_and_normalize(
     data: dict[str, Any],
+    files: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Validate and normalize the expanded Gemini report."""
 
@@ -620,6 +643,10 @@ def _validate_and_normalize(
         )
 
     issues = []
+    source_by_file = {
+        str(file.get("filename")): _file_evidence(file)
+        for file in (files or [])
+    }
 
     for item in raw_issues:
 
@@ -645,6 +672,13 @@ def _validate_and_normalize(
         ):
             line = None
 
+        filename = item.get("file")
+        evidence = _safe_text(item.get("evidence"))
+        if files is not None:
+            actual_line = source_by_file.get(str(filename), {}).get(line) if line else None
+            if not actual_line or evidence != actual_line:
+                continue
+
         priority = _safe_text(
             item.get("priority"),
             "Recommended",
@@ -665,8 +699,8 @@ def _validate_and_normalize(
                 "severity": severity,
 
                 "file": (
-                    item.get("file")
-                    if isinstance(item.get("file"), str)
+                    filename
+                    if isinstance(filename, str)
                     else None
                 ),
 
@@ -677,7 +711,7 @@ def _validate_and_normalize(
                 ),
 
                 "evidence": _safe_text(
-                    item.get("evidence")
+                    evidence
                 ),
 
                 "simple_explanation": _safe_text(
@@ -866,5 +900,5 @@ def run_gemini_review(
 
     data = _extract_json(response.text)
 
-    return _validate_and_normalize(data)
+    return _validate_and_normalize(data, files)
 

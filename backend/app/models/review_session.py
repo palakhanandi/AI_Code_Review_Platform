@@ -22,7 +22,7 @@ class ReviewSession(Base):
     # kept in the JSON blob for transparency).
     codebert_vulnerable_probability = Column(Float, nullable=True)
     codebert_predicted_label = Column(String(50), nullable=True)  # vulnerable|non_vulnerable
-    codebert_model_source = Column(String(50), nullable=True)  # "trained" | "demo_fallback"
+    codebert_model_source = Column(String(50), nullable=True)  # trained | huggingface_space | demo_fallback | unavailable | not_applicable
     codebert_per_file = Column(JSON, nullable=True)
 
     # Gemini results

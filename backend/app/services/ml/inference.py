@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -30,11 +31,7 @@ class FilePrediction:
 class CodeBertModelWrapper:
 
     def __init__(self):
-        self.api_url = (
-            __import__("os").environ.get("HF_VULNERABILITY_API_URL", "")
-            .strip()
-            .rstrip("/")
-        )
+        self.api_url = settings.CODEBERT_SPACE_URL.strip().rstrip("/")
         self.client = None
         self.model_source = "unavailable"
 
@@ -50,7 +47,6 @@ class CodeBertModelWrapper:
             # The Space endpoint is public; no token argument is needed.
             self.client = Client(self.api_url)
 
-        self.model_source = "trained"
         return self.client
 
     def predict(self, code: str) -> dict[str, Any]:
@@ -90,12 +86,22 @@ class CodeBertModelWrapper:
 
         probability = float(result["vulnerability_score"])
 
-        if not 0.0 <= probability <= 1.0:
+        if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
             raise RuntimeError(
                 f"Invalid vulnerability score: {probability}"
             )
 
+        self.model_source = "trained"
         return result
+
+    def predict_with_details(self, code: str) -> tuple[float | None, dict[str, Any] | None]:
+        try:
+            result = self.predict(code)
+            return float(result["vulnerability_score"]), result
+        except Exception:
+            logger.exception("Hugging Face CodeBERT request failed")
+            self.model_source = "unavailable"
+            return None, None
 
 
 @lru_cache(maxsize=1)
@@ -171,9 +177,10 @@ def predict_files(
             continue
 
         try:
-            result = wrapper.predict(added_lines)
+            probability, result = wrapper.predict_with_details(added_lines)
+            if result is None or probability is None:
+                continue
 
-            probability = float(result["vulnerability_score"])
             label = _get_label(result)
 
             predictions.append(
