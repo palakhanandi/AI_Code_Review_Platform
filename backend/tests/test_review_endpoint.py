@@ -4,6 +4,7 @@ from app.services.github import client as github_client
 from app.services.ml.inference import FilePrediction
 from app.services.gemini import review_service
 from app.utils.security import create_access_token
+from app.schemas.review import GeminiReportOut
 
 
 FAKE_PR_DETAIL = {
@@ -157,3 +158,70 @@ def test_history_empty_for_new_user(client, auth_headers):
 def test_review_requires_auth(client):
     resp = client.post("/api/v1/review", json={"owner": "o", "repo": "r", "pr_number": 1})
     assert resp.status_code == 401
+
+
+
+def test_gemini_report_schema_normalizes_current_string_fields():
+    report = GeminiReportOut.model_validate(
+        {
+            "summary": "Configuration review completed.",
+            "issues": [
+                {
+                    "title": "Weak default secret",
+                    "category": "Security",
+                    "severity": "Medium",
+                    "file": "config.py",
+                    "line": 12,
+                    "evidence": 'JWT_SECRET = "CHANGE_ME"',
+                    "description": "A default secret is configured.",
+                    "suggestion": "Require a production secret.",
+                }
+            ],
+            "overall_score": 90,
+            "score_explanation": "The score reflects strong structure with one security concern.",
+            "score_strengths": ["Settings are centralized."],
+            "score_improvement_areas": ["Require a secure production secret."],
+            "quality_breakdown": {"security": "Good"},
+            "final_assessment": "High quality module; production deployment is conditional.",
+            "production_readiness": {
+                "status": "Needs Improvement",
+                "explanation": "Set and validate production secrets.",
+            },
+            "recommendations": ["Set JWT_SECRET in production.", "Add a startup validation test."],
+        }
+    )
+
+    assert report.score_explanation.why == (
+        "The score reflects strong structure with one security concern."
+    )
+    assert report.score_explanation.strengths == ["Settings are centralized."]
+    assert report.score_explanation.improvements == [
+        "Require a secure production secret."
+    ]
+    assert report.final_assessment.overall_quality.startswith("High quality module")
+    assert "Needs Improvement" in report.final_assessment.production_readiness
+    assert report.final_assessment.first_action == "Set JWT_SECRET in production."
+    assert report.final_assessment.next_steps == ["Add a startup validation test."]
+    assert report.final_assessment.key_issues == ["Weak default secret"]
+
+
+def test_gemini_report_schema_preserves_structured_legacy_fields():
+    report = GeminiReportOut.model_validate(
+        {
+            "summary": "Legacy structured report.",
+            "score_explanation": {
+                "why": "Existing structured explanation.",
+                "strengths": ["Clear configuration."],
+            },
+            "final_assessment": {
+                "overall_quality": "Good",
+                "production_readiness": "Needs review",
+                "first_action": "Review secrets.",
+            },
+        }
+    )
+
+    assert report.score_explanation.why == "Existing structured explanation."
+    assert report.score_explanation.strengths == ["Clear configuration."]
+    assert report.final_assessment.overall_quality == "Good"
+    assert report.final_assessment.production_readiness == "Needs review"
