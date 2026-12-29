@@ -10,9 +10,15 @@ import {
   Bug,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useState } from 'react'
 
 export default function LoginPage() {
   const { login } = useAuth()
+  const [notice] = useState(() => {
+    const message = sessionStorage.getItem('auth_notice')
+    sessionStorage.removeItem('auth_notice')
+    return message
+  })
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-[#080c18] text-white">
@@ -109,6 +115,11 @@ export default function LoginPage() {
               <div className="rounded-[28px] border border-white/10 bg-[#101729]/90 p-7 shadow-2xl shadow-black/30 backdrop-blur-xl sm:p-9">
 
                 <div className="mb-8">
+                  {notice && (
+                    <p role="alert" className="mb-4 rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+                      {notice}
+                    </p>
+                  )}
                   <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05]">
                     <Github className="h-7 w-7 text-white" />
                   </div>

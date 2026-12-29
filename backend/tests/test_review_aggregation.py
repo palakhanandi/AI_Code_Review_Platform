@@ -2,12 +2,10 @@ from app.services.ml.inference import FilePrediction
 from app.services.review.aggregator import aggregate
 
 
-def test_aggregate_codebert_only():
+def test_aggregate_codebert_only_does_not_invent_source_issue():
     predictions = [FilePrediction(filename="a.py", vulnerable_probability=0.9, predicted_label="vulnerable")]
     issues, stats = aggregate(predictions, "trained", None)
-    assert len(issues) == 1
-    assert issues[0].source == "codebert"
-    assert issues[0].severity == "Critical"
+    assert issues == []
     assert stats["codebert_flagged_files"] == 1
 
 
@@ -20,6 +18,7 @@ def test_aggregate_gemini_only():
                 "severity": "Low",
                 "file": "b.py",
                 "line": 5,
+                "evidence": "value = 1",
                 "description": "desc",
                 "suggestion": "remove it",
             }
@@ -40,6 +39,7 @@ def test_aggregate_marks_combined_when_both_flag_same_file():
                 "severity": "High",
                 "file": "a.py",
                 "line": 12,
+                "evidence": "run(command)",
                 "description": "desc",
                 "suggestion": "fix",
             }
@@ -53,8 +53,8 @@ def test_aggregate_marks_combined_when_both_flag_same_file():
 def test_aggregate_sorted_by_severity():
     gemini_result = {
         "issues": [
-            {"title": "t1", "category": "Style", "severity": "Low", "file": "x.py", "line": 1, "description": "", "suggestion": ""},
-            {"title": "t2", "category": "Security", "severity": "Critical", "file": "y.py", "line": 2, "description": "", "suggestion": ""},
+            {"title": "t1", "category": "Style", "severity": "Low", "file": "x.py", "line": 1, "evidence": "x = 1", "description": "", "suggestion": ""},
+            {"title": "t2", "category": "Security", "severity": "Critical", "file": "y.py", "line": 2, "evidence": "run(x)", "description": "", "suggestion": ""},
         ]
     }
     issues, _stats = aggregate([], "trained", gemini_result)

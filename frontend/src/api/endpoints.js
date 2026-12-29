@@ -18,6 +18,7 @@ export const reviewApi = {
     api.post('/review', { owner, repo, pr_number: prNumber }),
   getReview: (sessionId) => api.get(`/review/${sessionId}`),
    deleteHistory: (id) => api.delete(`/reviews/${id}`),
-  downloadReportUrl: (sessionId) => `${API_BASE_URL}/review/${sessionId}/report`,
+  downloadReport: (sessionId) =>
+    api.get(`/review/${sessionId}/report`, { responseType: 'blob' }),
   getHistory: () => api.get('/history'),
 }

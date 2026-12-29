@@ -50,37 +50,14 @@ def aggregate(
         p.filename for p in codebert_predictions if p.predicted_label == "vulnerable"
     }
 
-    # 1. CodeBERT findings — one issue per file predicted vulnerable.
-    for pred in codebert_predictions:
-        if pred.predicted_label != "vulnerable":
-            continue
-        confidence_note = (
-            "from the fine-tuned CodeBERT model"
-            if codebert_model_source == "trained"
-            else "from the DEMO heuristic fallback (no trained model weights were loaded — "
-            "see ml/TRAINING_GUIDE.md)"
-        )
-        issues.append(
-            AggregatedIssue(
-                source="codebert",
-                category="Bug",
-                severity=_severity_from_probability(pred.vulnerable_probability),
-                title=f"Potential vulnerability/defect pattern in {pred.filename}",
-                file_path=pred.filename,
-                line_number=None,
-                description=(
-                    f"The bug-prediction component flagged the changes in this file as "
-                    f"potentially vulnerable/defective with probability "
-                    f"{pred.vulnerable_probability:.2f} ({confidence_note})."
-                ),
-                suggestion="Review this file closely for logic errors, unsafe operations, or missing validation.",
-            )
-        )
-
-    # 2. Gemini findings, marked "combined" if CodeBERT independently
+    # CodeBERT remains an independent classification signal in the report.
+    # It does not identify a line or defect, so it must not create a source
+    # finding without evidence. Gemini findings, marked "combined" if CodeBERT independently
     #    flagged the same file, else "gemini".
     if gemini_result:
         for item in gemini_result.get("issues", []):
+            if not item.get("file") or not item.get("line") or not item.get("evidence"):
+                continue
             same_file_flagged = item.get("file") in flagged_files_by_codebert
             issues.append(
                 AggregatedIssue(

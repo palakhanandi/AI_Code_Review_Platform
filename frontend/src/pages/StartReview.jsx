@@ -474,6 +474,15 @@ export default function StartReview() {
                 <RefreshCw className="w-4 h-4" />
                 New Review
               </button>
+              {result.review_session_id && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/review/${result.review_session_id}`)}
+                  className="btn-secondary"
+                >
+                  Open detailed report
+                </button>
+              )}
             </div>
 
             {/* Statistics */}
@@ -577,7 +586,15 @@ export default function StartReview() {
                   </div>
 
                   <p className="text-xs text-slate-500 mb-4">
-                    Model source: {codebert.model_source}
+                    Model source: {codebert.model_source === 'trained'
+                      ? 'trained local CodeBERT'
+                      : codebert.model_source === 'huggingface_space'
+                        ? 'trained Hugging Face model'
+                        : codebert.model_source === 'demo_fallback'
+                          ? 'demo fallback (not trained)'
+                          : codebert.model_source === 'unavailable'
+                            ? 'unavailable; no trained prediction was produced'
+                            : codebert.model_source}
                   </p>
 
                   <div className="space-y-3">

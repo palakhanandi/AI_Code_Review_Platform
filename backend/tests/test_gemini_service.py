@@ -16,6 +16,7 @@ VALID_JSON = json.dumps(
                 "severity": "High",
                 "file": "app.py",
                 "line": 10,
+                "evidence": "cursor.execute(query)",
                 "description": "String concatenation used to build a SQL query.",
                 "suggestion": "Use parameterized queries.",
             }
@@ -47,6 +48,25 @@ def test_validate_and_normalize_clamps_score():
     data["overall_score"] = 150
     result = review_service._validate_and_normalize(data)
     assert result["overall_score"] == 100
+
+
+def test_validate_and_normalize_discards_unverifiable_findings():
+    data = json.loads(VALID_JSON)
+    data["issues"][0]["line"] = 99
+    result = review_service._validate_and_normalize(
+        data,
+        [{"filename": "app.py", "source": "cursor.execute(query)\n"}],
+    )
+    assert result["issues"] == []
+
+
+def test_validate_and_normalize_preserves_exact_evidence():
+    data = json.loads(VALID_JSON)
+    result = review_service._validate_and_normalize(
+        data,
+        [{"filename": "app.py", "source": "cursor.execute(query)\n"}],
+    )
+    assert result["issues"][0]["evidence"] == "cursor.execute(query)"
 
 
 def test_validate_and_normalize_rejects_bad_category():
@@ -84,6 +104,6 @@ def test_run_gemini_review_success(monkeypatch):
             return FakeResponse(VALID_JSON)
 
     monkeypatch.setattr(review_service.genai, "GenerativeModel", FakeModel)
-    result = review_service.run_gemini_review("Fix bug", "desc", [{"filename": "a.py", "status": "modified", "patch": "+x=1"}])
+    result = review_service.run_gemini_review("Fix bug", "desc", [{"filename": "app.py", "status": "modified", "patch": "@@ -9,1 +10,1 @@\n+cursor.execute(query)"}])
     assert result["overall_score"] == 72
     assert result["issues"][0]["category"] == "Security"

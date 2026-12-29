@@ -203,6 +203,7 @@ def _session_to_out(
         ),
         gemini_summary=session.gemini_summary,
         gemini_overall_score=session.gemini_overall_score,
+        gemini_report=session.gemini_raw_response,
         issues=[
             IssueOut.model_validate(issue)
             for issue in session.issues
@@ -525,7 +526,10 @@ async def review_uploaded_code(
             if remaining <= 0:
                 break
 
-            source_code = source_code[:remaining]
+            # Keep complete uploaded lines within both review prompt limits.
+            # The source field is the authoritative evidence map; the patch
+            # field remains for the existing CodeBERT diff interface.
+            source_code = source_code[:min(remaining, settings.MAX_DIFF_CHARS_PER_FILE // 2)]
             total_chars += len(source_code)
 
             patch = "\n".join(
@@ -539,6 +543,7 @@ async def review_uploaded_code(
                 "additions": len(source_code.splitlines()),
                 "deletions": 0,
                 "patch": patch[:settings.MAX_DIFF_CHARS_PER_FILE],
+                "source": source_code,
             }
 
             review_files.append(review_file)
@@ -799,15 +804,8 @@ def download_report(
         .first()
     )
 
-    if existing and existing.file_path:
-
-        if Path(existing.file_path).is_file():
-            return FileResponse(
-                existing.file_path,
-                filename="review_report.pdf",
-                media_type="application/pdf",
-            )
-
+    # Rebuild from the current detailed template so previously cached reports
+    # also include evidence and the complete explanations.
     file_path = generate_review_pdf(
         session,
         session.issues,
